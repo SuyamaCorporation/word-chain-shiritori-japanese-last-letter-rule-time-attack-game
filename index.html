@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>しりとり タイムアタック</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @keyframes pulse-ring {
+      0% { transform: scale(1); opacity: 1; }
+      100% { transform: scale(1.4); opacity: 0; }
+    }
+    @keyframes shake {
+      0%,100% { transform: translateX(0); }
+      20% { transform: translateX(-8px); }
+      40% { transform: translateX(8px); }
+      60% { transform: translateX(-6px); }
+      80% { transform: translateX(6px); }
+    }
+    @keyframes pop-in {
+      0% { transform: scale(0.5); opacity: 0; }
+      70% { transform: scale(1.1); }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .shake { animation: shake 0.4s ease; }
+    .pop-in { animation: pop-in 0.3s ease; }
+    .timer-warn { color: #ef4444; animation: pulse 0.8s ease infinite; }
+    @keyframes pulse {
+      0%,100% { opacity: 1; }
+      50% { opacity: 0.5; }
+    }
+    .word-chip {
+      display: inline-block;
+      animation: pop-in 0.3s ease;
+    }
+    #input-field:focus {
+      outline: none;
+      box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.4);
+    }
+  </style>
+</head>
+<body class="bg-gradient-to-br from-indigo-950 via-purple-900 to-pink-900 min-h-screen flex flex-col items-center justify-center p-4">
+
+  <!-- Header -->
+  <header class="text-center mb-6">
+    <h1 class="text-4xl font-black text-white tracking-tight drop-shadow-lg">
+      🔤 しりとり タイムアタック
+    </h1>
+    <p class="text-purple-300 mt-1 text-sm">前の単語の最後のひらがなから始めよう！</p>
+  </header>
+
+  <!-- Main Card -->
+  <main class="w-full max-w-lg" role="main">
+
+    <!-- Score / Stats Bar -->
+    <div class="flex justify-between items-center mb-4 px-1" aria-live="polite" aria-label="スコア情報">
+      <div class="bg-white/10 rounded-xl px-4 py-2 text-center backdrop-blur-sm">
+        <div class="text-xs text-purple-300 font-semibold uppercase tracking-widest">スコア</div>
+        <div id="score-display" class="text-3xl font-black text-white">0</div>
+      </div>
+      <div class="bg-white/10 rounded-xl px-6 py-2 text-center backdrop-blur-sm">
+        <div class="text-xs text-purple-300 font-semibold uppercase tracking-widest">残り時間</div>
+        <div id="timer-display" class="text-3xl font-black text-white" aria-label="残り時間">10</div>
+      </div>
+      <div class="bg-white/10 rounded-xl px-4 py-2 text-center backdrop-blur-sm">
+        <div class="text-xs text-purple-300 font-semibold uppercase tracking-widest">最高記録</div>
+        <div id="best-display" class="text-3xl font-black text-yellow-300">0</div>
+      </div>
+    </div>
+
+    <!-- Timer Bar -->
+    <div class="w-full bg-white/20 rounded-full h-3 mb-4 overflow-hidden" aria-hidden="true">
+      <div id="timer-bar" class="h-3 rounded-full transition-all duration-100 bg-gradient-to-r from-green-400 to-emerald-400" style="width: 100%"></div>
+    </div>
+
+    <!-- Word Display Area -->
+    <div class="bg-white/10 backdrop-blur-sm rounded-2xl p-4 mb-4 min-h-24 border border-white/20">
+      <div class="text-xs text-purple-300 font-semibold mb-2 uppercase tracking-widest">ワード履歴</div>
+      <div id="word-history" class="flex flex-wrap gap-2 min-h-10" aria-label="入力済み単語の履歴" aria-live="polite">
+        <span class="text-purple-400 text-sm italic" id="history-placeholder">ゲームを開始してください</span>
+      </div>
+    </div>
+
+    <!-- Current Prompt -->
+    <div id="current-prompt" class="bg-indigo-600/30 border border-indigo-400/50 rounded-2xl p-4 mb-4 text-center hidden" aria-live="assertive">
+      <div class="text-purple-200 text-sm font-semibold mb-1">次は「<span id="required-char" class="text-yellow-300 text-xl font-black">?</span>」から始まる単語を入力</div>
+      <div class="text-purple-300 text-xs" id="last-word-display"></div>
+    </div>
+
+    <!-- Input Area -->
+    <div class="bg-white/10 backdrop-blur-sm rounded-2xl p-4 border border-white/20">
+      <div class="flex gap-2">
+        <input
+          id="input-field"
+          type="text"
+          class="flex-1 bg-white/10 text-white placeholder-purple-400 border border-white/30 rounded-xl px-4 py-3 text-lg font-semibold transition-colors"
+          placeholder="ひらがなで入力..."
+          aria-label="単語入力フィールド"
+          disabled
+          autocomplete="off"
+          autocorrect="off"
+          spellcheck="false"
+        >
+        <button
+          id="submit-btn"
+          class="bg-indigo-500 hover:bg-indigo-400 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold px-5 py-3 rounded-xl transition-colors"
+          aria-label="単語を送信"
+          disabled
+        >送信</button>
+      </div>
+      <div id="error-msg" class="text-red-400 text-sm mt-2 min-h-5" aria-live="assertive" role="alert"></div>
+    </div>
+
+    <!-- Start / Restart Button -->
+    <div class="mt-4 flex justify-center">
+      <button
+        id="start-btn"
+        class="bg-gradient-to-r from-pink-500 to-purple-500 hover:from-pink-400 hover:to-purple-400 text-white font-black text-lg px-10 py-4 rounded-2xl shadow-lg transition-all transform hover:scale-105 active:scale-95"
+        aria-label="ゲームを開始する"
+      >▶ ゲームスタート</button>
+    </div>
+
+    <!-- Game Over Modal -->
+    <div id="gameover-panel" class="hidden mt-4 bg-red-900/60 border border-red-500/60 rounded-2xl p-6 text-center backdrop-blur-sm" aria-live="assertive" role="status">
+      <div id="gameover-title" class="text-3xl font-black text-white mb-2">ゲームオーバー</div>
+      <div id="gameover-reason" class="text-red-300 text-sm mb-4"></div>
+      <div class="flex justify-center gap-6">
+        <div class="text-center">
+          <div class="text-purple-300 text-xs uppercase tracking-widest">スコア</div>
+          <div id="final-score" class="text-4xl font-black text-white">0</div>
+        </div>
+        <div class="text-center">
+          <div class="text-yellow-300 text-xs uppercase tracking-widest">最高記録</div>
+          <div id="final-best" class="text-4xl font-black text-yellow-300">0</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Rules -->
+    <details class="mt-4 bg-white/5 rounded-xl border border-white/10">
+      <summary class="cursor-pointer text-purple-300 text-sm font-semibold px-4 py-3 select-none" aria-label="ルールを表示">📖 ルール</summary>
+      <div class="px-4 pb-3 text-purple-200 text-xs space-y-1">
+        <p>• 前の単語の最後のひらがなから始まる単語を入力してください</p>
+        <p>• 制限時間は各ターン <strong class="text-white">10秒</strong></p>
+        <p>• 「ん」で終わる単語を入力するとゲームオーバー</p>
+        <p>• 一度使った単語は使用不可</p>
+        <p>• 内蔵辞書に存在しない単語は不可</p>
+      </div>
+    </details>
+
+    <!-- High Score History -->
+    <div class="mt-4 bg-white/5 rounded-xl border border-white/10 p-3">
+      <div class="text-purple-300 text-xs font-semibold uppercase tracking-widest mb-2">🏆 スコア履歴（直近5件）</div>
+      <div id="score-history" class="text-purple-200 text-xs space-y-1" aria-label="スコア履歴" aria-live="polite"></div>
+    </div>
+
+  </main>
+
+  <script>
+    // ===== 内蔵辞書 (100語) =====
+    const DICTIONARY = [
+      "あめ","いぬ","うみ","えき","おに","かさ","きつね","くも","けむし","こおり",
+      "さかな","しろ","すいか","せみ","そら","たいこ","ちず","つき","てんき","とり",
+      "なまえ","にわ","ぬの","ねこ","のはら","はな","ひかり","ふね","へび","ほし",
+      "まど","みかん","むし","めだか","もも","やま","ゆき","よる","わに","あさ",
+      "いちご","うさぎ","えんぴつ","おかし","かわ","きのこ","くるま","けいと","こども",
+      "さる","しんかんせん","すずめ","せかい","そうじき","たぬき","ちきゅう","つばめ","てがみ","とけい",
+      "なつ","にじ","ぬいぐるみ","ねむり","のり","はくさい","ひつじ","ふうせん","へいわ","ほたる",
+      "まつり","みず","むらさき","めがね","もみじ","やきとり","ゆうひ","よてい","わかめ","あじさい",
+      "いわし","うぐいす","えほん","おはし","かえる","きりん","くじら","けしごむ","こんぶ","さいころ",
+      "しおり","すいせん","せっけん","そでふり","たまご","ちょうちん","つばき","てんとうむし","となりのトトロ","ながぐつ"
+    ];
+
+    // ===== State =====
+    let score = 0;
+    let bestScore = 0;
+    let currentRequiredChar = '';
+    let usedWords = new Set();
+    let timer = 10;
+    let timerInterval = null;
+    let gameActive = false;
+    let scoreHistory = [];
+    const MAX_HISTORY = 5;
+    const TIME_LIMIT = 10;
+
+    // ===== DOM =====
+    const inputField = document.getElementById('input-field');
+    const submitBtn = document.getElementById('submit-btn');
+    const startBtn = document.getElementById('start-btn');
+    const scoreDisplay = document.getElementById('score-display');
+    const timerDisplay = document.getElementById('timer-display');
+    const bestDisplay = document.getElementById('best-display');
+    const timerBar = document.getElementById('timer-bar');
+    const wordHistory = document.getElementById('word-history');
+    const historyPlaceholder = document.getElementById('history-placeholder');
+    const currentPrompt = document.getElementById('current-prompt');
+    const requiredChar = document.getElementById('required-char');
+    const lastWordDisplay = document.getElementById('last-word-display');
+    const errorMsg = document.getElementById('error-msg');
+    const gameoverPanel = document.getElementById('gameover-panel');
+    const gameoverTitle = document.getElementById('gameover-title');
+    const gameoverReason = document.getElementById('gameover-reason');
+    const finalScore = document.getElementById('final-score');
+    const finalBest = document.getElementById('final-best');
+    const scoreHistoryEl = document.getElementById('score-history');
+
+    // ===== Load from localStorage =====
+    function loadStorage() {
+      const saved = localStorage.getItem('shiritori_best');
+      if (saved) bestScore = parseInt(saved, 10) || 0;
+      const hist = localStorage.getItem('shiritori_history');
+      if (hist) {
+        try { scoreHistory = JSON.parse(hist); } catch(e) { scoreHistory = []; }
+      }
+      bestDisplay.textContent = bestScore;
+      renderHistory();
+    }
+
+    function saveStorage() {
+      localStorage.setItem('shiritori_best', bestScore.toString());
+      localStorage.setItem('shiritori_history', JSON.stringify(scoreHistory.slice(0, MAX_HISTORY)));
+    }
+
+    // ===== Utilities =====
+    function getHiraganaChars(word) {
+      // Returns array of hiragana characters only
+      return [...word].filter(c => c >= 'ぁ' && c <= 'ん');
+    }
+
+    function normalizeInput(str) {
+      return str.trim()
+        .replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60)); // katakana→hiragana
+    }
+
+    function getLastHiragana(word) {
+      const chars = getHiraganaChars(word);
+      if (!chars.length) return null;
+      let last = chars[chars.length - 1];
+      // Normalize small chars
+      const smallMap = {'ぁ':'あ','ぃ':'い','ぅ':'う','ぇ':'え','ぉ':'お','っ':'つ','ょ':'よ','ゅ':'ゆ','ゃ':'や'};
+      return smallMap[last] || last;
+    }
+
+    function pickStartWord() {
+      const pool = DICTIONARY.filter(w => !usedWords.has(w));
+      if (!pool.length) return null;
+      const idx = Math.floor(Math.random() * pool.length);
+      return pool[idx];
+    }
+
+    // ===== Timer =====
+    function startTimer() {
+      clearInterval(timerInterval);
+      timer = TIME_LIMIT;
+      updateTimerUI();
+      timerInterval = setInterval(() => {
+        timer--;
+        updateTimerUI();
+        if (timer <= 0) {
+          clearInterval(timerInterval);
+          endGame('時間切れ！');
+        }
+      }, 1000);
+    }
+
+    function resetTimer() {
+      clearInterval(timerInterval);
+      timer = TIME_LIMIT;
+      updateTimerUI();
+      startTimer();
+    }
+
+    function updateTimerUI() {
+      timerDisplay.textContent = timer;
+      const pct = (timer / TIME_LIMIT) * 100;
+      timerBar.style.width = pct + '%';
+      if (timer <= 3) {
+        timerDisplay.classList.add('timer-warn');
+        timerBar.className = 'h-3 rounded-full transition-all duration-100 bg-gradient-to-r from-red-500 to-red-400';
+      } else if (timer <= 6) {
+        timerDisplay.classList.remove('timer-warn');
+        timerBar.className = 'h-3 rounded-full transition-all duration-100 bg-gradient-to-r from-yellow-400 to-orange-400';
+      } else {
+        timerDisplay.classList.remove('timer-warn');
+        timerBar.className = 'h-3 rounded-full transition-all duration-100 bg-gradient-to-r from-green-400 to-emerald-400';
+      }
+    }
+
+    // ===== Game Logic =====
+    function startGame() {
+      score = 0;
+      usedWords = new Set();
+      gameActive = true;
+
+      scoreDisplay.textContent = '0';
+      wordHistory.innerHTML = '';
+      historyPlaceholder.style.display = 'none';
+      errorMsg.textContent = '';
+      gameoverPanel.classList.add('hidden');
+      currentPrompt.classList.remove('hidden');
+
+      startBtn.textContent = '🔄 リスタート';
+      inputField.disabled = false;
+      submitBtn.disabled = false;
+
+      // Pick first word from dictionary
+      const firstWord = pickStartWord();
+      if (!firstWord) { endGame('辞書が空です'); return; }
+      usedWords.add(firstWord);
+      addWordChip(firstWord, 'system');
+
+      const lastChar = getLastHiragana(firstWord);
+      currentRequiredChar = lastChar;
+      requiredChar.textContent = lastChar;
+      lastWordDisplay.textContent = `前の単語: 「${firstWord}」`;
+
+      inputField.focus();
+      startTimer();
+    }
+
+    function submitWord() {
+      if (!gameActive) return;
+      const raw = inputField.value;
+      const word = normalizeInput(raw);
+      inputField.value = '';
+      errorMsg.textContent = '';
+
+      if (!word) { showError('単語を入力してください'); return; }
+
+      // Must be hiragana only
+      if (!/^[ぁ-ん]+$/.test(word)) {
+        showError('ひらがなで入力してください');
+        return;
+      }
+
+      // Check start char
+      const firstChar = word[0];
+      // normalize small→large
+      const smallMap = {'ぁ':'あ','ぃ':'い','ぅ':'う','ぇ':'え','ぉ':'お','っ':'つ','ょ':'よ','ゅ':'ゆ','ゃ':'や'};
+      const normalFirst = smallMap[firstChar] || firstChar;
+      if (normalFirst !== currentRequiredChar) {
+        showError(`「${currentRequiredChar}」から始まる単語を入力してください`);
+        return;
+      }
+
+      // Already used
+      if (usedWords.has(word)) {
+        showError('その単語はすでに使われました');
+        return;
+      }
+
+      // Dictionary check
+      if (!DICTIONARY.includes(word)) {
+        showError('辞書にない単語です');
+        return;
+      }
+
+      // "ん" ending → game over
+      const lastChar = getLastHiragana(word);
+      if (lastChar === 'ん') {
+        usedWords.add(word);
+        addWordChip(word, 'player');
+        endGame('「ん」で終わる単語を入力しました');
+        return;
+      }
+
+      // Valid!
+      usedWords.add(word);
+      score++;
+      scoreDisplay.textContent = score;
+      addWordChip(word, 'player');
+
+      currentRequiredChar = lastChar;
+      requiredChar.textContent = lastChar;
+      lastWordDisplay.textContent = `前の単語: 「${word}」`;
+
+      resetTimer();
+      inputField.focus();
+    }
+
+    function addWordChip(word, source) {
+      const chip = document.createElement('span');
+      chip.className = 'word-chip px-3 py-1 rounded-full text-sm font-semibold ' +
+        (source === 'player'
+          ? 'bg-indigo-500/60 text-white border border-indigo-400/50'
+          : 'bg-purple-700/60 text-purple-200 border border-purple-500/50');
+      chip.textContent = word;
+      chip.setAttribute('aria-label', `単語: ${word}`);
+      wordHistory.appendChild(chip);
+      chip.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    function showError(msg) {
+      errorMsg.textContent = msg;
+      inputField.classList.add('shake');
+      inputField.addEventListener('animationend', () => inputField.classList.remove('shake'), { once: true });
+    }
+
+    function endGame(reason) {
+      clearInterval(timerInterval);
+      gameActive = false;
+      inputField.disabled = true;
+      submitBtn.disabled = true;
+      currentPrompt.classList.add('hidden');
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestDisplay.textContent = bestScore;
+      }
+
+      // Record history
+      const now = new Date();
+      const dateStr = `${now.getMonth()+1}/${now.getDate()} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+      scoreHistory.unshift({ score, date: dateStr });
+      if (scoreHistory.length > MAX_HISTORY) scoreHistory.pop();
+      saveStorage();
+      renderHistory();
+
+      finalScore.textContent = score;
+      finalBest.textContent = bestScore;
+      gameoverReason.textContent = reason;
+      gameoverPanel.classList.remove('hidden');
+      startBtn.textContent = '▶ もう一度';
+    }
+
+    function renderHistory() {
+      if (!scoreHistory.length) {
+        scoreHistoryEl.textContent = 'まだ記録がありません';
+        return;
+      }
+      scoreHistoryEl.innerHTML = '';
+      scoreHistory.forEach((entry, i) => {
+        const row = document.createElement('div');
+        row.className = 'flex justify-between';
+        const rank = document.createElement('span');
+        rank.textContent = `${i + 1}位`;
+        const scoreSpan = document.createElement('span');
+        scoreSpan.className = 'font-bold text-white';
+        scoreSpan.textContent = `${entry.score}点`;
+        const date = document.createElement('span');
+        date.className = 'text-purple-400';
+        date.textContent = entry.date;
+        row.appendChild(rank);
+        row.appendChild(scoreSpan);
+        row.appendChild(date);
+        scoreHistoryEl.appendChild(row);
+      });
+    }
+
+    // ===== Events =====
+    startBtn.addEventListener('click', startGame);
+    submitBtn.addEventListener('click', submitWord);
+    inputField.addEventListener('keydown', e => {
+      if (e.key === 'Enter') submitWord();
+    });
+
+    // ===== Init =====
+    loadStorage();
+  </script>
+</body>
+</html>
